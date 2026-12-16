@@ -23,6 +23,15 @@ def sign(cafe_id: str, table: int) -> str:
                     hashlib.sha256).hexdigest()
 
 
+async def sacekaj(uslov, sekundi: float = 10) -> bool:
+    """Čeka da asinhroni tok preko Kafke stigne na drugu stranu (eventualna konzistentnost)."""
+    for _ in range(int(sekundi / 0.1)):
+        if await uslov():
+            return True
+        await asyncio.sleep(0.1)
+    return False
+
+
 async def main() -> int:
     # timeout 20s: eksterni API-ji (Frankfurter/OFF) na hladnom startu umeju da retry-uju
     async with httpx.AsyncClient(base_url=BASE, timeout=20) as c:
@@ -211,6 +220,15 @@ async def main() -> int:
               f"tables_count={cafe0.get('tables_count')}, len(tables)="
               f"{len(tables) if isinstance(tables, list) else 'n/a'}")
 
+        async def tiket_na_baru(order_id: str) -> bool:
+            """Barmen može da klikne tek kad mu tiket stigne (orders -> Kafka -> barkds)."""
+            tks = (await c.get(f"/api/bar/tickets?cafe_id={cafe_id}")).json()
+            return any(t["order_id"] == order_id for t in tks)
+
+        async def status_u_orders(order_id: str, status: str) -> bool:
+            """Klik na baru stiže u orders asinhrono (barkds -> Kafka -> orders)."""
+            return (await c.get(f"/api/orders/orders/{order_id}")).json()["status"] == status
+
         # 12. ceo životni ciklus + arhiva smene (plaćanje + ocena gosta)
         r = await c.get(f"/api/menu/cafes/{cafe_id}/menu")
         espresso = r.json()["categories"][0]["items"][0]
@@ -219,12 +237,14 @@ async def main() -> int:
             "items": [{"item_id": espresso["id"], "qty": 2}]})
         arch_order = r.json()
         oid = arch_order["id"]
+        await sacekaj(lambda: tiket_na_baru(oid))
         await c.patch(f"/api/bar/tickets/{oid}/status", json={"status": "ACCEPTED"})
         await c.patch(f"/api/bar/tickets/{oid}/status", json={"status": "READY"})
         r = await c.patch(f"/api/bar/tickets/{oid}/status",
                           json={"status": "DELIVERED", "payment_method": "card"})
         check("orders: isporuka belezi nacin placanja",
               r.status_code == 200)
+        await sacekaj(lambda: status_u_orders(oid, "DELIVERED"))
         r = await c.get(f"/api/orders/orders/{oid}")
         check("orders: payment_method sacuvan (evidencija smene)",
               r.json().get("payment_method") == "card",
@@ -331,7 +351,9 @@ async def main() -> int:
         check("otkazivanje: falsifikovan potpis -> 403", r.status_code == 403)
 
         oid2 = await make_order(9)
+        await sacekaj(lambda: tiket_na_baru(oid2))
         await c.patch(f"/api/bar/tickets/{oid2}/status", json={"status": "ACCEPTED"})
+        await sacekaj(lambda: status_u_orders(oid2, "ACCEPTED"))
         r = await c.post(f"/api/orders/orders/{oid2}/cancel",
                          json={"sig": sign(cafe_id, 9)})
         check("otkazivanje: posle prihvatanja -> 409 (CAS trka)", r.status_code == 409)
