@@ -2,6 +2,13 @@ import logging
 
 import httpx
 from sqlalchemy import select
+from tenacity import (
+    before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_delay,
+    wait_fixed,
+)
 
 from app.config import settings
 from app.db import SessionLocal
@@ -18,14 +25,26 @@ DEMO = [
 ]
 
 
+# auth ume da krene pre menu servisa (compose ih ne ređa) — zato pokušavamo svake sekunde, do 60 s
+@retry(
+    retry=retry_if_exception_type(httpx.HTTPError),
+    wait=wait_fixed(1),
+    stop=stop_after_delay(60),
+    before_sleep=before_sleep_log(logger, logging.INFO),
+    reraise=True,
+)
+async def _fetch_cafes() -> list[dict]:
+    async with httpx.AsyncClient(timeout=5) as client:
+        r = await client.get(f"{settings.menu_url}/cafes")
+        r.raise_for_status()
+        return r.json()
+
+
 async def _demo_cafe_id() -> str | None:
     """Veže demo naloge na demo kafić — dovlači njegov id iz menu servisa."""
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
-            r = await client.get(f"{settings.menu_url}/cafes")
-            r.raise_for_status()
-            cafes = r.json()
-            return cafes[0]["id"] if cafes else None
+        cafes = await _fetch_cafes()
+        return cafes[0]["id"] if cafes else None
     except (httpx.HTTPError, KeyError, IndexError):
         return None
 
