@@ -31,6 +31,23 @@ Nepromenljiva pravila:
 - E2E testovi (27 provera): `python tests/e2e_test.py` — traži pokrenut sistem;
   na Windows-u dodaj `PYTHONIOENCODING=utf-8`; host treba `pip install httpx websockets`
 
+## Pokretanje na deljenom serveru (bez Docker-a)
+Na serveru nema pristupa Docker-u ni sudo-a, pa isti sistem radi nativno. Sve za to je
+VAN gita, u `~/.local/share/tablr/`; `docker-compose.yml` se zbog servera ne menja.
+- `tablr start` · `tablr stop` · `tablr restart` · `tablr status` · `tablr logs <ime>`
+  (skripta `~/.local/bin/tablr`). `start` je bezbedno ponoviti: diže samo ono što ne radi.
+- `tablr links` ispisuje adrese (bar, admin, Grafana) i potpisane QR linkove za stolove.
+- Posle `git pull`: `tablr build` (zavisnosti + frontendi), pa `tablr restart`.
+- Posle restarta mašine diže se samo (`crontab -l`, red `@reboot`).
+- E2E: `~/.local/share/tablr/venv/bin/python tests/e2e_test.py`
+- Podešavanja, portovi i tajne: `~/.local/share/tablr/env`. Podaci: `data/`, logovi: `logs/`.
+- Razlike od compose-a: jedan Postgres (baze `orders`, `auth`) i jedan Mongo (baze `menu`,
+  `barkds`, `reporting`); servisi i baze slušaju samo na 127.0.0.1, a gateway, frontendi i
+  Grafana (port 3001) i na Tailscale adresi. Nikad 0.0.0.0.
+- Reset demo podataka: `tablr stop`, obriši `data/{pg,mongo,kafka}`, `tablr start`
+  (ID kafića se menja, pa stari QR linkovi prestaju da važe).
+- Server je deljen: ne diraj tuđe procese, nginx, ni portove 80 i 443.
+
 ## Pinovi i zamke
 - `beanie<2` + eksplicitan `motor` u requirements (beanie 2.0 je izbacio motor!)
 - SQLAlchemy `create_all` NE dodaje kolone u postojeću tabelu — nova kolona u dev-u
