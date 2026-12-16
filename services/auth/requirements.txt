@@ -8,3 +8,4 @@ pydantic[email]
 pyjwt
 bcrypt
 prometheus-fastapi-instrumentator
+tenacity
