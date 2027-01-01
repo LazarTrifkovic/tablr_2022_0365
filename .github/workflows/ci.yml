@@ -32,7 +32,8 @@ jobs:
       - name: Sačekaj da svi servisi budu zdravi
         run: |
           for i in $(seq 1 60); do
-            if curl -sf http://localhost:8000/health | grep -q '"reporting":"ok"'; then
+            # svi, ne samo reporting: auth se javlja tek kad dočeka menu (demo nalozi)
+            if health=$(curl -sf http://localhost:8000/health) && ! grep -q '"down"' <<<"$health"; then
               echo "Svi servisi zdravi (~$((i*5))s)"; exit 0
             fi
             sleep 5
